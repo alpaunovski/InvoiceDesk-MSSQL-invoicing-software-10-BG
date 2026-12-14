@@ -1,6 +1,7 @@
 using System.Data;
 using System.IO;
 using System.IO.Compression;
+using InvoiceDesk.Helpers;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -247,7 +248,26 @@ public class DatabaseBackupService
             ? Path.Combine(Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\", "SqlBackups", "InvoiceDesk")
             : Environment.ExpandEnvironmentVariables(configured);
 
-        Directory.CreateDirectory(path);
-        return path;
+        try
+        {
+            Directory.CreateDirectory(path);
+            var testFile = Path.Combine(path, $".perm_test_{Guid.NewGuid():N}.tmp");
+            try
+            {
+                using (File.Create(testFile, 1, FileOptions.DeleteOnClose)) { }
+            }
+            finally
+            {
+                if (File.Exists(testFile))
+                {
+                    try { File.Delete(testFile); } catch { }
+                }
+            }
+            return path;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            return AppPaths.ResolvePath("Backups");
+        }
     }
 }

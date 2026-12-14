@@ -15,7 +15,7 @@ param (
 $ErrorActionPreference = "Stop"
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$rootDir = System.IO.Path::GetFullPath((Join-Path $scriptDir "..\.."))
+$rootDir = [System.IO.Path]::GetFullPath((Join-Path $scriptDir "..\.."))
 $projectFile = Join-Path $rootDir "InvoiceDesk\InvoiceDesk.csproj"
 $publishDir = Join-Path $rootDir "InvoiceDesk\bin\Release\net8.0-windows\win-x64\publish"
 $issFile = Join-Path $scriptDir "InvoiceDesk.iss"
@@ -30,21 +30,23 @@ if ($DownloadPayloads) {
         New-Item -ItemType Directory -Path $payloadsDir | Out-Null
     }
     
-    $localDbUrl = "https://download.microsoft.com/download/7/c/1/7c14e92e-bdcb-4c89-dadc-4a30e32b4952/SqlLocalDB.msi"
-    $dotnetUrl  = "https://dotnetcli.azureedge.net/dotnet/Runtime/8.0.13/windowsdesktop-runtime-8.0.13-win-x64.exe"
-    $wv2Url     = "https://msedge.sf.dl.delivery.mp.microsoft.com/filestream/MicrosoftEdgeWebview2Setup.exe"
+    $localDbUrl = "https://download.microsoft.com/download/6/d/f/6df2ef5b-235c-4b38-89cb-d3d98797dbfc/SqlLocalDB.msi"
+    $dotnetUrl  = "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe"
+    $wv2Url     = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 
-    Write-Host "Downloading SQL Server LocalDB 2022..." -ForegroundColor Cyan
+    Write-Host "Downloading SQL Server LocalDB..." -ForegroundColor Cyan
     Invoke-WebRequest -Uri $localDbUrl -OutFile (Join-Path $payloadsDir "SqlLocalDB.msi")
     
     Write-Host "Downloading .NET 8 Desktop Runtime..." -ForegroundColor Cyan
-    Invoke-WebRequest -Uri $dotnetUrl  -OutFile (Join-Path $payloadsDir "windowsdesktop-runtime-8.0-win-x64.exe")
+    Invoke-WebRequest -Uri $dotnetUrl  -OutFile (Join-Path $payloadsDir "windowsdesktop-runtime-8.0-win-x64.exe") -MaximumRedirection 5
     
     Write-Host "Downloading Microsoft Edge WebView2..." -ForegroundColor Cyan
-    Invoke-WebRequest -Uri $wv2Url     -OutFile (Join-Path $payloadsDir "MicrosoftEdgeWebview2Setup.exe")
+    Invoke-WebRequest -Uri $wv2Url     -OutFile (Join-Path $payloadsDir "MicrosoftEdgeWebview2Setup.exe") -MaximumRedirection 5
 }
 
 $isccPaths = @(
+    "C:\Program Files (x86)\Inno Setup 7\ISCC.exe",
+    "C:\Program Files\Inno Setup 7\ISCC.exe",
     "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
     "C:\Program Files\Inno Setup 6\ISCC.exe"
 )

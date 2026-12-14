@@ -23,6 +23,7 @@ DefaultDirName={commonpf64}\InvoiceDesk
 DefaultGroupName=InvoiceDesk
 DisableDirPage=no
 DisableProgramGroupPage=yes
+LicenseFile={#MyLicenseFile}
 OutputBaseFilename=InvoiceDesk-Setup
 OutputDir=..\..\executable
 Compression=lzma2/ultra64
@@ -113,6 +114,28 @@ begin
     RegKeyExists(HKLM64, 'SOFTWARE\Microsoft\Microsoft SQL Server Local DB\Installed Versions\13.0');
 end;
 
+// --- Safe Prerequisite Helper ---
+
+function SafeDownloadPrerequisite(const PrimaryUrl, FallbackUrl, TargetFilename: String): Boolean;
+begin
+  Result := True;
+  try
+    DownloadTemporaryFile(PrimaryUrl, TargetFilename, '', nil);
+  except
+    Log(Format('Primary download failed for %s (%s). Attempting fallback...', [TargetFilename, PrimaryUrl]));
+    if FallbackUrl <> '' then
+    begin
+      try
+        DownloadTemporaryFile(FallbackUrl, TargetFilename, '', nil);
+      except
+        Result := False;
+      end;
+    end
+    else
+      Result := False;
+  end;
+end;
+
 // --- Automated Installation of Prerequisites ---
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -132,10 +155,12 @@ begin
       PayloadPath := ExpandConstant('{tmp}\windowsdesktop-runtime-8.0-win-x64.exe');
       if not FileExists(PayloadPath) then
       begin
-        try
-          DownloadTemporaryFile('https://dotnetcli.azureedge.net/dotnet/Runtime/8.0.13/windowsdesktop-runtime-8.0.13-win-x64.exe', 'windowsdesktop-runtime-8.0-win-x64.exe', '', nil);
-        except
-          Result := 'Failed to download .NET 8 Desktop Runtime. Please verify internet connectivity.';
+        if not SafeDownloadPrerequisite(
+          'https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe',
+          'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/8.0.30/windowsdesktop-runtime-8.0.30-win-x64.exe',
+          'windowsdesktop-runtime-8.0-win-x64.exe') then
+        begin
+          Result := 'Failed to download .NET 8 Desktop Runtime. Please check your Internet connection and try again.';
           Exit;
         end;
       end;
@@ -163,10 +188,12 @@ begin
       PayloadPath := ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe');
       if not FileExists(PayloadPath) then
       begin
-        try
-          DownloadTemporaryFile('https://msedge.sf.dl.delivery.mp.microsoft.com/filestream/MicrosoftEdgeWebview2Setup.exe', 'MicrosoftEdgeWebview2Setup.exe', '', nil);
-        except
-          Result := 'Failed to download Microsoft Edge WebView2 Runtime. Please verify internet connectivity.';
+        if not SafeDownloadPrerequisite(
+          'https://go.microsoft.com/fwlink/p/?LinkId=2124703',
+          'https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/cd85e594-6b6d-4efb-ae8c-3563a0a78bfc/MicrosoftEdgeWebview2Setup.exe',
+          'MicrosoftEdgeWebview2Setup.exe') then
+        begin
+          Result := 'Failed to download Microsoft Edge WebView2 Runtime. Please check your Internet connection and try again.';
           Exit;
         end;
       end;
@@ -184,20 +211,22 @@ begin
     end;
   end;
 
-  // 3. Install SQL Server LocalDB 2022 if missing
+  // 3. Install SQL Server LocalDB if missing
   if not LocalDbInstalled() then
   begin
-    WizardForm.StatusLabel.Caption := 'Installing SQL Server LocalDB 2022...';
+    WizardForm.StatusLabel.Caption := 'Installing SQL Server LocalDB...';
     PayloadPath := ExpandConstant('{src}\Payloads\SqlLocalDB.msi');
     if not FileExists(PayloadPath) then
     begin
       PayloadPath := ExpandConstant('{tmp}\SqlLocalDB.msi');
       if not FileExists(PayloadPath) then
       begin
-        try
-          DownloadTemporaryFile('https://download.microsoft.com/download/7/c/1/7c14e92e-bdcb-4c89-dadc-4a30e32b4952/SqlLocalDB.msi', 'SqlLocalDB.msi', '', nil);
-        except
-          Result := 'Failed to download SQL Server LocalDB 2022. Please verify internet connectivity.';
+        if not SafeDownloadPrerequisite(
+          'https://download.microsoft.com/download/6/d/f/6df2ef5b-235c-4b38-89cb-d3d98797dbfc/SqlLocalDB.msi',
+          'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SqlLocalDB.msi',
+          'SqlLocalDB.msi') then
+        begin
+          Result := 'Failed to download SQL Server LocalDB. Please check your Internet connection and try again.';
           Exit;
         end;
       end;

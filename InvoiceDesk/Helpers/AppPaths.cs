@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security;
 
 namespace InvoiceDesk.Helpers;
 
@@ -41,34 +42,57 @@ public static class AppPaths
         }
 
         var expanded = Environment.ExpandEnvironmentVariables(relativeOrAbsolutePath);
-        if (Path.IsPathRooted(expanded))
+        var primaryPath = Path.IsPathRooted(expanded)
+            ? expanded
+            : Path.GetFullPath(Path.Combine(GetAppRoot(), expanded));
+
+        var targetDirectory = Path.HasExtension(primaryPath)
+            ? (Path.GetDirectoryName(primaryPath) ?? primaryPath)
+            : primaryPath;
+
+        try
         {
-            return expanded;
+            EnsureDirectoryWritable(targetDirectory);
+            return primaryPath;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or SecurityException or IOException)
+        {
+            var localAppData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InvoiceDesk");
+            var fallbackPath = Path.IsPathRooted(expanded)
+                ? Path.GetFullPath(Path.Combine(localAppData, Path.GetFileName(expanded)))
+                : Path.GetFullPath(Path.Combine(localAppData, expanded));
+
+            var fallbackDirectory = Path.HasExtension(fallbackPath)
+                ? (Path.GetDirectoryName(fallbackPath) ?? fallbackPath)
+                : fallbackPath;
+
+            EnsureDirectoryWritable(fallbackDirectory);
+            return fallbackPath;
+        }
+    }
+
+    private static void EnsureDirectoryWritable(string directoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(directoryPath))
+        {
+            return;
         }
 
-        var primaryPath = Path.GetFullPath(Path.Combine(GetAppRoot(), expanded));
-        var primaryDirectory = Path.GetDirectoryName(primaryPath);
+        Directory.CreateDirectory(directoryPath);
 
-        if (!string.IsNullOrWhiteSpace(primaryDirectory))
+        var testFile = Path.Combine(directoryPath, $".perm_test_{Guid.NewGuid():N}.tmp");
+        try
         {
-            try
+            using (File.Create(testFile, 1, FileOptions.DeleteOnClose))
             {
-                Directory.CreateDirectory(primaryDirectory);
-                return primaryPath;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                var localAppData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InvoiceDesk");
-                var fallbackPath = Path.GetFullPath(Path.Combine(localAppData, expanded));
-                var fallbackDirectory = Path.GetDirectoryName(fallbackPath);
-                if (!string.IsNullOrWhiteSpace(fallbackDirectory))
-                {
-                    Directory.CreateDirectory(fallbackDirectory);
-                }
-                return fallbackPath;
             }
         }
-
-        return primaryPath;
+        finally
+        {
+            if (File.Exists(testFile))
+            {
+                try { File.Delete(testFile); } catch { }
+            }
+        }
     }
 }

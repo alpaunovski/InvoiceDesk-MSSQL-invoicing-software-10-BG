@@ -80,6 +80,11 @@
 			"problemMatcher": [
 				"$msCompile"
 			]
+		},
+		{
+			"label": "Build Installer",
+			"type": "shell",
+			"command": "powershell -ExecutionPolicy Bypass -File tools/installer/build-installer.ps1"
 		}
 	]
 }

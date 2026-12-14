@@ -58,12 +58,12 @@ public class PdfExportService
 
         _logger.LogInformation("Export PDF requested for invoice {InvoiceId}", invoiceId);
 
-        // Resolve output path (allow override), ensure directory exists.
-        var outputDir = targetPath != null ? Path.GetDirectoryName(targetPath)! : GetOutputDirectory();
+        // Resolve output path (allow override), ensure directory exists and is writable.
+        var outputDir = targetPath != null ? AppPaths.ResolvePath(Path.GetDirectoryName(targetPath)!) : GetOutputDirectory();
         Directory.CreateDirectory(outputDir);
 
-        var fileName = invoice.IssuedPdfFileName ?? $"Invoice-{invoice.InvoiceNumber}.pdf";
-        var outputPath = targetPath ?? Path.Combine(outputDir, fileName);
+        var fileName = targetPath != null ? Path.GetFileName(targetPath) : (invoice.IssuedPdfFileName ?? $"Invoice-{invoice.InvoiceNumber}.pdf");
+        var outputPath = Path.Combine(outputDir, fileName);
 
         if (invoice.IssuedPdf != null && !regenerate)
         {
