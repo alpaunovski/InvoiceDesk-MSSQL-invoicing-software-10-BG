@@ -7,11 +7,13 @@ using System.Windows;
 using System.Windows.Markup;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using InvoiceDesk.Data;
 using InvoiceDesk.Helpers;
 using InvoiceDesk.Models;
 using InvoiceDesk.Resources;
 using InvoiceDesk.Services;
 using Microsoft.Extensions.Logging;
+using Microsoft.Win32;
 
 namespace InvoiceDesk.ViewModels;
 
@@ -27,6 +29,7 @@ public partial class MainViewModel : ObservableObject
     private readonly PdfExportService _pdfExportService;
     private readonly PdfSigningService _pdfSigningService;
     private readonly DatabaseBackupService _backupService;
+    private readonly AppDbInitializer _dbInitializer;
     private readonly ILanguageService _languageService;
     private readonly ICompanyContext _companyContext;
     private readonly UserSettingsService _settingsService;
@@ -129,6 +132,7 @@ public partial class MainViewModel : ObservableObject
         PdfExportService pdfExportService,
         PdfSigningService pdfSigningService,
         DatabaseBackupService backupService,
+        AppDbInitializer dbInitializer,
         CurrencyDisplayOptions currencyOptions,
         ILanguageService languageService,
         ICompanyContext companyContext,
@@ -142,6 +146,7 @@ public partial class MainViewModel : ObservableObject
         _pdfExportService = pdfExportService;
         _pdfSigningService = pdfSigningService;
         _backupService = backupService;
+        _dbInitializer = dbInitializer;
         _currencyOptions = currencyOptions;
         _languageService = languageService;
         _companyContext = companyContext;
@@ -440,7 +445,7 @@ public partial class MainViewModel : ObservableObject
 
         try
         {
-            SelectedInvoice.RecalculateTotals();
+            SelectedInvoice.RecalculateTotals(normalizeTaxRates: true);
             var entity = SelectedInvoice.ToEntity();
 			// Persist draft changes and then reload the projection list for the UI.
             await _invoiceService.SaveInvoiceAsync(entity, entity.Lines);
@@ -465,11 +470,38 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        // Issue assigns the next number, locks the invoice, and generates the PDF.
-        var invoice = await _invoiceService.IssueInvoiceAsync(SelectedInvoice.Id);
-        await LoadInvoicesAsync();
-        await SelectInvoiceAsync(invoice.Id);
-        StatusMessage = string.Format(Strings.MessageInvoiceIssued, invoice.InvoiceNumber);
+        var invoiceId = SelectedInvoice.Id;
+        var saved = false;
+        try
+        {
+            SelectedInvoice.RecalculateTotals(normalizeTaxRates: true);
+            var draft = SelectedInvoice.ToEntity();
+            await _invoiceService.SaveInvoiceAsync(draft, draft.Lines);
+            saved = true;
+            var invoice = await _invoiceService.IssueInvoiceAsync(draft.Id);
+            await LoadInvoicesAsync();
+            await SelectInvoiceAsync(invoice.Id);
+            StatusMessage = string.Format(Strings.MessageInvoiceIssued, invoice.InvoiceNumber);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Issue invoice failed for {InvoiceId}", invoiceId);
+            StatusMessage = ex.Message;
+            if (saved)
+            {
+                try
+                {
+                    await LoadInvoicesAsync();
+                    await SelectInvoiceAsync(invoiceId);
+                }
+                catch (Exception refreshException)
+                {
+                    _logger.LogError(refreshException, "Refreshing invoice {InvoiceId} after issue failure failed", invoiceId);
+                    StatusMessage += Environment.NewLine + refreshException.Message;
+                }
+            }
+            MessageBox.Show(StatusMessage, Strings.Issue, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     [RelayCommand]
@@ -596,30 +628,27 @@ public partial class MainViewModel : ObservableObject
     {
         try
         {
-            var defaultDir = _backupService.GetDefaultBackupDirectory();
-            if (!Directory.Exists(defaultDir))
+            var dialog = new OpenFileDialog
             {
-                StatusMessage = string.Format(Strings.MessageNoBackupFound, defaultDir);
-                MessageBox.Show(StatusMessage, Strings.RestoreDatabase, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            var latest = Directory.GetFiles(defaultDir, "*.zip", SearchOption.TopDirectoryOnly)
-                .OrderByDescending(File.GetLastWriteTimeUtc)
-                .FirstOrDefault();
-
-            if (latest == null)
+                InitialDirectory = _backupService.GetDefaultBackupDirectory(),
+                Filter = Strings.RestoreBackupFilter,
+                Title = Strings.RestoreDatabase,
+                CheckFileExists = true
+            };
+            if (dialog.ShowDialog() != true ||
+                MessageBox.Show(string.Format(Strings.MessageRestoreConfirm, dialog.FileName), Strings.RestoreDatabase,
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             {
-                StatusMessage = string.Format(Strings.MessageNoBackupFound, defaultDir);
-                MessageBox.Show(StatusMessage, Strings.RestoreDatabase, MessageBoxButton.OK, MessageBoxImage.Warning);
+                StatusMessage = Strings.MessageRestoreCancelled;
                 return;
             }
 
             IsBusy = true;
             BusyMessage = Strings.MessageRestoreRunning;
-            await _backupService.RestoreFromZipAsync(latest);
+            await _backupService.RestoreFromZipAsync(dialog.FileName);
+            await _dbInitializer.InitializeAsync();
             await ReloadDataAfterRestoreAsync();
-            StatusMessage = string.Format(Strings.MessageRestoreSuccess, latest);
+            StatusMessage = string.Format(Strings.MessageRestoreSuccess, dialog.FileName);
             MessageBox.Show(StatusMessage, Strings.RestoreDatabase, MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
@@ -718,6 +747,13 @@ public partial class MainViewModel : ObservableObject
 
     private async Task ReloadDataAfterRestoreAsync()
     {
+        SelectedCustomerFilter = null;
+        SelectedCustomerForDraft = null;
+        SelectedInvoice = null;
+        SelectedInvoiceSummary = null;
+        SearchText = null;
+        FromDate = null;
+        ToDate = null;
         var allCompanies = await _companyService.GetCompaniesAsync();
         Companies = new ObservableCollection<Company>(allCompanies);
         SelectedCompany = Companies.FirstOrDefault();

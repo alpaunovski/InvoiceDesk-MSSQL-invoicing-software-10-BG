@@ -27,6 +27,8 @@ public static class Strings
     }
 
     public static string AppTitle => Get();
+    public static string MessageInvoicePrecision => Get();
+    public static string MessageHistoricalSupplierUnavailable => Get();
     public static string CompanyLabel => Get();
     public static string LanguageLabel => Get();
     public static string NewDraft => Get();
@@ -94,6 +96,8 @@ public static class Strings
         public static string MessagePdfSignFailed => Get();
         public static string BackupDatabase => Get();
         public static string RestoreDatabase => Get();
+        public static string RestoreBackupFilter => Get();
+        public static string MessageRestoreConfirm => Get();
         public static string MessageBackupRunning => Get();
         public static string MessageBackupSuccess => Get();
         public static string MessageBackupFailed => Get();
@@ -134,6 +138,7 @@ public static class Strings
     public static string DocumentTypeLabel => Get();
     public static string RefInvoiceNumber => Get();
     public static string RefInvoiceDate => Get();
+    public static string NoteReason => Get();
     public static string SelectRefInvoice => Get();
     public static string MessageReferenceInvoiceApplied => Get();
     public static string NewDebitNote => Get();

@@ -170,6 +170,12 @@
                                     </Style>
                                 </TextBox.Style>
                             </TextBox>
+                            <StackPanel Visibility="{Binding SelectedInvoice.RequiresRefInvoice, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="{Binding Source={StaticResource Loc}, Path=[NoteReason]}" />
+                                <TextBox Text="{Binding SelectedInvoice.NoteReason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         AcceptsReturn="True" TextWrapping="Wrap" Height="50" MaxLength="1000"
+                                         VerticalScrollBarVisibility="Auto" IsEnabled="{Binding SelectedInvoice.IsDraft}" />
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
 
@@ -187,7 +193,7 @@
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="{Binding Source={StaticResource Loc}, Path=[DescriptionLabel]}" Binding="{Binding Description, UpdateSourceTrigger=PropertyChanged}" Width="*" />
                                     <DataGridTextColumn Header="{Binding Source={StaticResource Loc}, Path=[QuantityLabel]}" Binding="{Binding Qty, UpdateSourceTrigger=PropertyChanged, StringFormat=F3}" Width="80" />
-                                    <DataGridTextColumn Header="{Binding Source={StaticResource Loc}, Path=[UnitPriceLabel]}" Binding="{Binding UnitPrice, UpdateSourceTrigger=PropertyChanged, StringFormat=F2}" Width="100" />
+                                    <DataGridTextColumn Header="{Binding Source={StaticResource Loc}, Path=[UnitPriceLabel]}" Binding="{Binding UnitPrice, UpdateSourceTrigger=PropertyChanged, StringFormat=F3}" Width="100" />
                                     <DataGridTextColumn Header="{Binding Source={StaticResource Loc}, Path=[TaxRateLabel]}" Binding="{Binding TaxRate, UpdateSourceTrigger=PropertyChanged, StringFormat=F4}" Width="80" />
                                     <DataGridComboBoxColumn Header="{Binding Source={StaticResource Loc}, Path=[VatTypeLabel]}"
                                                             SelectedValueBinding="{Binding VatType, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"

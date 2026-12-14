@@ -65,11 +65,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         entity.Property(e => e.InvoiceNumber).HasMaxLength(64).IsRequired();
         entity.Property(e => e.DocumentType).HasDefaultValue(InvoiceDocumentType.Invoice);
         entity.Property(e => e.RefInvoiceNumber).HasMaxLength(64);
+        entity.Property(e => e.NoteReason).HasMaxLength(1000);
         entity.Property(e => e.Currency).HasMaxLength(8).IsRequired();
         entity.Property(e => e.InvoiceLanguage).HasMaxLength(8).IsRequired().HasDefaultValue("en");
         entity.Property(e => e.CustomerNameSnapshot).HasMaxLength(200).IsRequired();
         entity.Property(e => e.CustomerAddressSnapshot).HasMaxLength(400).IsRequired();
         entity.Property(e => e.CustomerVatSnapshot).HasMaxLength(64).IsRequired();
+        entity.Property(e => e.SupplierNameSnapshot).HasMaxLength(200);
+        entity.Property(e => e.SupplierAddressSnapshot).HasMaxLength(400);
+        entity.Property(e => e.SupplierCountryCodeSnapshot).HasMaxLength(8);
+        entity.Property(e => e.SupplierVatNumberSnapshot).HasMaxLength(50);
+        entity.Property(e => e.SupplierEikSnapshot).HasMaxLength(13);
+        entity.Property(e => e.SupplierBankIbanSnapshot).HasMaxLength(64);
+        entity.Property(e => e.SupplierBankBicSnapshot).HasMaxLength(32);
         entity.Property(e => e.Notes).HasMaxLength(1000);
         entity.Property(e => e.IssuedPdfFileName).HasMaxLength(255);
         entity.Property(e => e.IssuedPdfSha256).HasMaxLength(64);
@@ -106,7 +114,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         // Per-line monetary precision; tie back to invoice.
         entity.Property(e => e.Description).HasMaxLength(400).IsRequired();
         entity.Property(e => e.Qty).HasPrecision(18, 3);
-        entity.Property(e => e.UnitPrice).HasPrecision(18, 2);
+        entity.Property(e => e.UnitPrice).HasPrecision(19, 3);
         entity.Property(e => e.TaxRate).HasPrecision(5, 4);
         entity.Property(e => e.LineTotal).HasPrecision(18, 2);
 

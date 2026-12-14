@@ -142,6 +142,10 @@ public class InvoiceHtmlRenderer
             {
                 sb.Append($"<div>{Html(Strings.PdfRefInvoiceDateLabel)}: {invoice.RefInvoiceDate.Value.ToString("yyyy-MM-dd", numberCulture)}</div>");
             }
+            if (!string.IsNullOrWhiteSpace(invoice.NoteReason))
+            {
+                sb.Append($"<div style='white-space:pre-wrap; overflow-wrap:anywhere;'>{Html(Strings.NoteReason)}: {Html(invoice.NoteReason)}</div>");
+            }
         }
         sb.Append($"<div>{Html(Strings.StatusLabel)}: {Html(GetStatusLabel(invoice.Status))}</div>");
         sb.Append("</div>");
@@ -161,7 +165,7 @@ public class InvoiceHtmlRenderer
             sb.Append("<tr>");
             sb.Append($"<td>{Html(line.Description)}</td>");
             sb.Append($"<td style='text-align:right'>{line.Qty.ToString("0.###", numberCulture)}</td>");
-            sb.Append($"<td class='money'>{FormatMoney(line.UnitPrice, numberCulture, dualCurrencyActive)}</td>");
+            sb.Append($"<td class='money'>{FormatMoney(line.UnitPrice, numberCulture, dualCurrencyActive, true)}</td>");
             sb.Append($"<td style='text-align:right'>{line.TaxRate.ToString("0.####", numberCulture)}</td>");
             sb.Append($"<td>{Html(GetVatLabel(line.VatType))}</td>");
             sb.Append($"<td class='money'>{FormatMoney(line.LineTotal, numberCulture, dualCurrencyActive)}</td>");
@@ -308,15 +312,16 @@ public class InvoiceHtmlRenderer
         return builder.ToString();
     }
 
-    private static string FormatMoney(decimal amountBgn, CultureInfo culture, bool dualCurrencyActive)
+    private static string FormatMoney(decimal amountBgn, CultureInfo culture, bool dualCurrencyActive, bool unitPrice = false)
     {
+        var format = unitPrice ? "0.000" : "0.00";
         if (!dualCurrencyActive)
         {
-            return $"{amountBgn.ToString("0.00", culture)} BGN";
+            return $"{amountBgn.ToString(format, culture)} BGN";
         }
 
         var eur = CurrencyHelper.ConvertBgnToEur(amountBgn).ToString("0.00", culture);
-        return $"<div class='primary'>{amountBgn.ToString("0.00", culture)} BGN</div><div class='secondary'>({eur} EUR)</div>";
+        return $"<div class='primary'>{amountBgn.ToString(format, culture)} BGN</div><div class='secondary'>({eur} EUR)</div>";
     }
 
     private static List<string> BuildLegalTexts(IEnumerable<InvoiceLine> lines, bool includeDualCurrencyNote)

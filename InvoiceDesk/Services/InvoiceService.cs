@@ -82,6 +82,7 @@ public class InvoiceService
         existing.DocumentType = invoice.DocumentType;
         existing.RefInvoiceNumber = invoice.RefInvoiceNumber;
         existing.RefInvoiceDate = invoice.RefInvoiceDate;
+        existing.NoteReason = invoice.NoteReason;
         existing.InvoiceLanguage = string.IsNullOrWhiteSpace(invoice.InvoiceLanguage)
             ? existing.InvoiceLanguage
             : invoice.InvoiceLanguage;
@@ -159,6 +160,13 @@ public class InvoiceService
             invoice.CustomerNameSnapshot = customer.Name;
             invoice.CustomerAddressSnapshot = customer.Address;
             invoice.CustomerVatSnapshot = SelectCustomerTaxIdentifier(customer);
+            invoice.SupplierNameSnapshot = company.Name;
+            invoice.SupplierAddressSnapshot = company.Address;
+            invoice.SupplierCountryCodeSnapshot = company.CountryCode;
+            invoice.SupplierVatNumberSnapshot = company.VatNumber;
+            invoice.SupplierEikSnapshot = company.Eik;
+            invoice.SupplierBankIbanSnapshot = company.BankIban;
+            invoice.SupplierBankBicSnapshot = company.BankBic;
             if (string.IsNullOrWhiteSpace(invoice.InvoiceLanguage))
             {
                 invoice.InvoiceLanguage = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
@@ -282,21 +290,13 @@ public class InvoiceService
 
         foreach (var line in invoice.Lines)
         {
-            // Calculate base per line and VAT depending on regime; round per line to avoid drift.
-            var lineBase = Math.Round(line.Qty * line.UnitPrice, 2, MidpointRounding.AwayFromZero);
-            decimal vat = 0m;
-            switch (line.VatType)
+            if (line.Qty != Math.Round(line.Qty, 3) || line.UnitPrice != Math.Round(line.UnitPrice, 3)
+                || line.TaxRate != Math.Round(line.TaxRate, 4))
             {
-                case VatType.Domestic:
-                    vat = Math.Round(lineBase * line.TaxRate, 2, MidpointRounding.AwayFromZero);
-                    break;
-                case VatType.IntraEuReverseCharge:
-                case VatType.ExportOutsideEu:
-                case VatType.VatExempt:
-                    vat = 0m;
-                    break;
+                throw new InvalidOperationException(InvoiceDesk.Resources.Strings.MessageInvoicePrecision);
             }
 
+            var (lineBase, vat) = InvoiceAmounts.CalculateLine(line.Qty, line.UnitPrice, line.TaxRate, line.VatType);
             line.LineTotal = lineBase + vat;
             subtotal += lineBase;
             taxTotal += vat;

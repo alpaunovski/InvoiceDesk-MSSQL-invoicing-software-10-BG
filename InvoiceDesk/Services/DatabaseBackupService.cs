@@ -96,7 +96,7 @@ public class DatabaseBackupService
         var supportsCompression = await SupportsBackupCompressionAsync(connection, cancellationToken);
         // Use compression when supported to shrink backups and speed up downloads.
         var compressionClause = supportsCompression ? ", COMPRESSION" : string.Empty;
-        var commandText = $"BACKUP DATABASE [{databaseName}] TO DISK=@path WITH INIT, COPY_ONLY, FORMAT{compressionClause}";
+        var commandText = $"BACKUP DATABASE {QuoteIdentifier(databaseName)} TO DISK=@path WITH INIT, COPY_ONLY, FORMAT{compressionClause}";
         await ExecuteNonQueryAsync(connection, commandText, backupPath, cancellationToken);
     }
 
@@ -105,35 +105,100 @@ public class DatabaseBackupService
         await using var connection = new SqlConnection(BuildMasterConnectionString());
         await connection.OpenAsync(cancellationToken);
 
-        // Require exclusive access so the restore does not compete with active connections.
         await EnsureBackupValidAsync(connection, backupPath, databaseName, cancellationToken);
+        var moves = await GetRestoreFileMovesAsync(connection, databaseName, backupPath, cancellationToken);
 
-        var setSingleUser = $"ALTER DATABASE [{databaseName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE";
-        var restore = $"RESTORE DATABASE [{databaseName}] FROM DISK=@path WITH REPLACE, RECOVERY";
-        var setMultiUser = $"ALTER DATABASE [{databaseName}] SET MULTI_USER";
+        var quotedDatabase = QuoteIdentifier(databaseName);
+        var setSingleUser = $"ALTER DATABASE {quotedDatabase} SET SINGLE_USER WITH ROLLBACK IMMEDIATE";
+        var setMultiUser = $"ALTER DATABASE {quotedDatabase} SET MULTI_USER";
 
-        await ExecuteNonQueryAsync(connection, setSingleUser, null, cancellationToken);
+        Exception? restoreError = null;
         try
         {
-            await ExecuteNonQueryAsync(connection, restore, backupPath, cancellationToken);
+            await ExecuteNonQueryAsync(connection, setSingleUser, null, cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 300;
+            command.CommandText = $"RESTORE DATABASE {quotedDatabase} FROM DISK=@path WITH REPLACE, RECOVERY";
+            command.Parameters.Add("@path", SqlDbType.NVarChar, 4000).Value = backupPath;
+            for (var index = 0; index < moves.Count; index++)
+            {
+                command.CommandText += $", MOVE @logical{index} TO @physical{index}";
+                command.Parameters.Add($"@logical{index}", SqlDbType.NVarChar, 128).Value = moves[index].LogicalName;
+                command.Parameters.Add($"@physical{index}", SqlDbType.NVarChar, 4000).Value = moves[index].PhysicalPath;
+            }
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            restoreError = ex;
+            throw;
         }
         finally
         {
             try
             {
-                await ExecuteNonQueryAsync(connection, setMultiUser, null, cancellationToken);
+                await ExecuteNonQueryAsync(connection, setMultiUser, null, CancellationToken.None);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to set database {Database} back to MULTI_USER", databaseName);
+                _logger.LogError(ex, "Failed to set database {Database} back to MULTI_USER", databaseName);
+                if (restoreError != null)
+                    throw new AggregateException("Database restore and restoring MULTI_USER access both failed.", restoreError, ex);
+                throw;
             }
         }
     }
+
+    private static async Task<List<(string LogicalName, string PhysicalPath)>> GetRestoreFileMovesAsync(
+        SqlConnection connection, string databaseName, string backupPath, CancellationToken cancellationToken)
+    {
+        var destinations = new Dictionary<string, Queue<string>>
+        {
+            ["D"] = new(),
+            ["L"] = new()
+        };
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT type, physical_name FROM sys.master_files WHERE database_id = DB_ID(@database) ORDER BY file_id";
+            command.Parameters.Add("@database", SqlDbType.NVarChar, 128).Value = databaseName;
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var type = reader.GetByte(0) switch { 0 => "D", 1 => "L", _ => "" };
+                if (!destinations.TryGetValue(type, out var paths))
+                    throw new InvalidOperationException("The destination database contains unsupported file types.");
+                paths.Enqueue(reader.GetString(1));
+            }
+        }
+
+        var moves = new List<(string LogicalName, string PhysicalPath)>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "RESTORE FILELISTONLY FROM DISK=@path";
+            command.CommandTimeout = 300;
+            command.Parameters.Add("@path", SqlDbType.NVarChar, 4000).Value = backupPath;
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var type = reader.GetString(reader.GetOrdinal("Type"));
+                if (!destinations.TryGetValue(type, out var paths) || paths.Count == 0)
+                    throw new InvalidOperationException("Backup and destination database have incompatible file layouts.");
+                moves.Add((reader.GetString(reader.GetOrdinal("LogicalName")), paths.Dequeue()));
+            }
+        }
+
+        if (moves.Count == 0 || destinations.Values.Any(paths => paths.Count != 0))
+            throw new InvalidOperationException("Backup and destination database have incompatible file layouts.");
+        return moves;
+    }
+
+    private static string QuoteIdentifier(string value) => $"[{value.Replace("]", "]]")}]";
 
     private static async Task ExecuteNonQueryAsync(SqlConnection connection, string commandText, string? backupPath, CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
         command.CommandType = CommandType.Text;
+        command.CommandTimeout = 300;
         command.CommandText = commandText;
         if (!string.IsNullOrWhiteSpace(backupPath))
         {
@@ -164,10 +229,11 @@ public class DatabaseBackupService
             throw new InvalidOperationException($"Backup file {backupPath} is missing or too small.");
         }
 
-        // Inspect backup header to ensure we are restoring the intended database and that the file is readable.
+        int sourceVersion;
         await using (var headerCmd = connection.CreateCommand())
         {
             headerCmd.CommandText = "RESTORE HEADERONLY FROM DISK=@path";
+            headerCmd.CommandTimeout = 300;
             headerCmd.Parameters.AddWithValue("@path", backupPath);
             await using var reader = await headerCmd.ExecuteReaderAsync(cancellationToken);
             if (!await reader.ReadAsync(cancellationToken))
@@ -180,11 +246,23 @@ public class DatabaseBackupService
             {
                 throw new InvalidOperationException($"Backup is for database '{sourceDb}', expected '{expectedDatabase}'. Aborting restore.");
             }
+            if (Convert.ToInt32(reader["BackupType"]) != 1)
+                throw new InvalidOperationException("The selected archive does not contain a full database backup.");
+            sourceVersion = Convert.ToInt32(reader["SoftwareVersionMajor"]);
+        }
+
+        await using (var versionCmd = connection.CreateCommand())
+        {
+            versionCmd.CommandText = "SELECT CAST(SERVERPROPERTY('ProductMajorVersion') AS int)";
+            var destinationVersion = Convert.ToInt32(await versionCmd.ExecuteScalarAsync(cancellationToken));
+            if (sourceVersion > destinationVersion)
+                throw new InvalidOperationException($"The backup requires SQL Server version {sourceVersion} or newer; the current instance is version {destinationVersion}.");
         }
 
         await using (var verifyCmd = connection.CreateCommand())
         {
             verifyCmd.CommandText = "RESTORE VERIFYONLY FROM DISK=@path";
+            verifyCmd.CommandTimeout = 300;
             verifyCmd.Parameters.AddWithValue("@path", backupPath);
             await verifyCmd.ExecuteNonQueryAsync(cancellationToken);
         }
@@ -193,8 +271,7 @@ public class DatabaseBackupService
     private static async Task ExtractBakAsync(string zipPath, string bakDestination, CancellationToken cancellationToken)
     {
         using var archive = ZipFile.OpenRead(zipPath);
-        var entry = archive.Entries.FirstOrDefault(e => e.FullName.EndsWith(".bak", StringComparison.OrdinalIgnoreCase))
-                    ?? archive.Entries.FirstOrDefault();
+        var entry = archive.Entries.SingleOrDefault(e => e.FullName.EndsWith(".bak", StringComparison.OrdinalIgnoreCase));
 
         if (entry == null)
         {

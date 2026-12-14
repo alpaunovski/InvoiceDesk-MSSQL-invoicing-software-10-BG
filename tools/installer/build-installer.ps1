@@ -3,7 +3,7 @@
     Builds InvoiceDesk and compiles the Inno Setup installer.
 .DESCRIPTION
     1. Publishes InvoiceDesk in Release mode for win-x64.
-    2. (Optional) Downloads prerequisite payloads to tools/installer/Payloads for offline installer creation.
+    2. (Optional) Downloads prerequisite payloads to tools/installer/Payloads for bundling.
     3. Invokes ISCC (Inno Setup Compiler) to build InvoiceDesk-Setup.exe.
 #>
 
@@ -23,6 +23,7 @@ $payloadsDir = Join-Path $scriptDir "Payloads"
 
 Write-Host "==> Publishing InvoiceDesk (Release win-x64)..." -ForegroundColor Green
 dotnet publish $projectFile -c Release -r win-x64 --self-contained false -o $publishDir
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE." }
 
 if ($DownloadPayloads) {
     Write-Host "==> Downloading offline installer payloads..." -ForegroundColor Green
@@ -61,8 +62,10 @@ if (-not $isccPath) {
 if ($isccPath) {
     Write-Host "==> Compiling installer with Inno Setup ($isccPath)..." -ForegroundColor Green
     & $isccPath $issFile
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE." }
     Write-Host "==> Installer compiled successfully!" -ForegroundColor Green
 } else {
     Write-Host "==> Inno Setup Compiler (ISCC.exe) not found on PATH or standard directories." -ForegroundColor Yellow
     Write-Host "    You can compile '$issFile' manually using Inno Setup GUI Compiler." -ForegroundColor Yellow
+    throw "Inno Setup Compiler was not found."
 }

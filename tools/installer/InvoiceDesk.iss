@@ -11,7 +11,9 @@
 #define MyAppExeName "InvoiceDesk.exe"
 
 ; Relative paths from script folder (tools\installer)
-#define MySourceDir "..\..\InvoiceDesk\bin\Release\net8.0-windows\win-x64\publish"
+#ifndef MySourceDir
+  #define MySourceDir "..\..\InvoiceDesk\bin\Release\net8.0-windows\win-x64\publish"
+#endif
 #define MyLicenseFile "..\..\LICENSE"
 
 [Setup]
@@ -36,53 +38,82 @@ SetupLogging=yes
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Messages]
+LicenseLabel3=InvoiceDesk is licensed under the GNU General Public License, version 3 or (at your option) any later version. Please read the license below. You must accept its terms before continuing.
+
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
 [Files]
 Source: "{#MySourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#MyLicenseFile}"; DestDir: "{app}"; Flags: ignoreversion
-
-[Dirs]
-Name: "{localappdata}\InvoiceDesk"; Flags: uninsalwaysuninstall
-Name: "{localappdata}\InvoiceDesk\Exports"; Flags: uninsalwaysuninstall
-Name: "{localappdata}\InvoiceDesk\Exports\backups"; Flags: uninsalwaysuninstall
-Name: "{localappdata}\InvoiceDesk\Exports\signed"; Flags: uninsalwaysuninstall
-Name: "{localappdata}\InvoiceDesk\logs"; Flags: uninsalwaysuninstall
+#if FileExists("Payloads\windowsdesktop-runtime-8.0-win-x64.exe")
+Source: "Payloads\windowsdesktop-runtime-8.0-win-x64.exe"; Flags: dontcopy
+#endif
+#if FileExists("Payloads\MicrosoftEdgeWebview2Setup.exe")
+Source: "Payloads\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
+#endif
+#if FileExists("Payloads\SqlLocalDB.msi")
+Source: "Payloads\SqlLocalDB.msi"; Flags: dontcopy
+#endif
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
+function InitializeSetup(): Boolean;
+var
+  I: Integer;
+  LicenseAccepted: Boolean;
+begin
+  LicenseAccepted := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/ACCEPTLICENSE') = 0 then
+      LicenseAccepted := True;
+
+  Result := not WizardSilent or LicenseAccepted;
+  if not Result then
+  begin
+    Log('Silent setup requires explicit GPL-3.0-or-later acceptance via /ACCEPTLICENSE.');
+    SuppressibleMsgBox('Silent setup requires acceptance of GPL version 3 or later. Review the license and pass /ACCEPTLICENSE to accept it.', mbError, MB_OK, IDOK);
+  end;
+end;
+
+procedure InitializeWizard();
+begin
+  if not WizardSilent then
+    WizardForm.LicenseNotAcceptedRadio.Checked := True;
+end;
+
 // --- Prerequisite Detection Functions ---
 
 function DotNetDesktopRuntimeInstalled(): Boolean;
 var
-  SubKeys: TArrayOfString;
+  Values: TArrayOfString;
   I: Integer;
 begin
   Result := False;
-  // Check x64 .NET Desktop Runtime 8.x registry keys
-  if RegGetSubkeyNames(HKLM64, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App', SubKeys) then
+  // Runtime versions are value names, not subkeys.
+  if RegGetValueNames(HKLM64, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App', Values) then
   begin
-    for I := 0 to GetArrayLength(SubKeys) - 1 do
+    for I := 0 to GetArrayLength(Values) - 1 do
     begin
-      if Pos('8.', SubKeys[I]) = 1 then
+      if Pos('8.', Values[I]) = 1 then
       begin
         Result := True;
         Exit;
       end;
     end;
   end;
-  if not Result and RegGetSubkeyNames(HKLM, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App', SubKeys) then
+  if not Result and RegGetValueNames(HKLM32, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App', Values) then
   begin
-    for I := 0 to GetArrayLength(SubKeys) - 1 do
+    for I := 0 to GetArrayLength(Values) - 1 do
     begin
-      if Pos('8.', SubKeys[I]) = 1 then
+      if Pos('8.', Values[I]) = 1 then
       begin
         Result := True;
         Exit;
@@ -96,9 +127,8 @@ var
   PvVersion: String;
 begin
   Result := False;
-  if RegQueryStringValue(HKLM64, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-6E01-4756-9E28-545B079D89D1}', 'pv', PvVersion) or
-     RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-6E01-4756-9E28-545B079D89D1}', 'pv', PvVersion) or
-     RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-6E01-4756-9E28-545B079D89D1}', 'pv', PvVersion) then
+  if RegQueryStringValue(HKLM64, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', PvVersion) or
+     RegQueryStringValue(HKLM32, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', PvVersion) then
   begin
     if (PvVersion <> '') and (PvVersion <> '0.0.0.0') then
       Result := True;
@@ -106,12 +136,21 @@ begin
 end;
 
 function LocalDbInstalled(): Boolean;
+var
+  Versions: TArrayOfString;
+  I, Dot: Integer;
 begin
-  Result :=
-    RegKeyExists(HKLM64, 'SOFTWARE\Microsoft\Microsoft SQL Server Local DB\Installed Versions\16.0') or
-    RegKeyExists(HKLM64, 'SOFTWARE\Microsoft\Microsoft SQL Server Local DB\Installed Versions\15.0') or
-    RegKeyExists(HKLM64, 'SOFTWARE\Microsoft\Microsoft SQL Server Local DB\Installed Versions\14.0') or
-    RegKeyExists(HKLM64, 'SOFTWARE\Microsoft\Microsoft SQL Server Local DB\Installed Versions\13.0');
+  Result := False;
+  if RegGetSubkeyNames(HKLM64, 'SOFTWARE\Microsoft\Microsoft SQL Server Local DB\Installed Versions', Versions) then
+    for I := 0 to GetArrayLength(Versions) - 1 do
+    begin
+      Dot := Pos('.', Versions[I]);
+      if (Dot > 0) and (StrToIntDef(Copy(Versions[I], 1, Dot - 1), 0) >= 13) then
+      begin
+        Result := True;
+        Exit;
+      end;
+    end;
 end;
 
 // --- Safe Prerequisite Helper ---
@@ -153,6 +192,9 @@ begin
     if not FileExists(PayloadPath) then
     begin
       PayloadPath := ExpandConstant('{tmp}\windowsdesktop-runtime-8.0-win-x64.exe');
+#if FileExists("Payloads\windowsdesktop-runtime-8.0-win-x64.exe")
+      ExtractTemporaryFile('windowsdesktop-runtime-8.0-win-x64.exe');
+#endif
       if not FileExists(PayloadPath) then
       begin
         if not SafeDownloadPrerequisite(
@@ -168,12 +210,26 @@ begin
 
     if Exec(PayloadPath, '/install /quiet /norestart', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
     begin
-      if (ResultCode <> 0) and (ResultCode <> 3010) then
-        Log(Format('.NET 8 Desktop Runtime returned code %d', [ResultCode]));
+      if ResultCode = 3010 then
+      begin
+        NeedsRestart := True;
+        Result := 'Restart Windows to finish installing .NET 8 Desktop Runtime, then run setup again.';
+        Exit;
+      end;
+      if ResultCode <> 0 then
+      begin
+        Result := Format('.NET 8 Desktop Runtime installation failed (code %d).', [ResultCode]);
+        Exit;
+      end;
     end
     else
     begin
       Result := 'Failed to execute .NET 8 Desktop Runtime installer.';
+      Exit;
+    end;
+    if not DotNetDesktopRuntimeInstalled() then
+    begin
+      Result := '.NET 8 Desktop Runtime was not detected after installation.';
       Exit;
     end;
   end;
@@ -186,6 +242,9 @@ begin
     if not FileExists(PayloadPath) then
     begin
       PayloadPath := ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe');
+#if FileExists("Payloads\MicrosoftEdgeWebview2Setup.exe")
+      ExtractTemporaryFile('MicrosoftEdgeWebview2Setup.exe');
+#endif
       if not FileExists(PayloadPath) then
       begin
         if not SafeDownloadPrerequisite(
@@ -201,12 +260,26 @@ begin
 
     if Exec(PayloadPath, '/silent /install', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
     begin
-      if (ResultCode <> 0) then
-        Log(Format('WebView2 installer returned code %d', [ResultCode]));
+      if ResultCode = 3010 then
+      begin
+        NeedsRestart := True;
+        Result := 'Restart Windows to finish installing WebView2, then run setup again.';
+        Exit;
+      end;
+      if ResultCode <> 0 then
+      begin
+        Result := Format('WebView2 installation failed (code %d).', [ResultCode]);
+        Exit;
+      end;
     end
     else
     begin
       Result := 'Failed to execute WebView2 installer.';
+      Exit;
+    end;
+    if not WebView2Installed() then
+    begin
+      Result := 'WebView2 Runtime was not detected after installation.';
       Exit;
     end;
   end;
@@ -219,6 +292,9 @@ begin
     if not FileExists(PayloadPath) then
     begin
       PayloadPath := ExpandConstant('{tmp}\SqlLocalDB.msi');
+#if FileExists("Payloads\SqlLocalDB.msi")
+      ExtractTemporaryFile('SqlLocalDB.msi');
+#endif
       if not FileExists(PayloadPath) then
       begin
         if not SafeDownloadPrerequisite(
@@ -232,19 +308,29 @@ begin
       end;
     end;
 
-    if Exec('msiexec.exe', '/i "' + PayloadPath + '" IACCEPTSQLLOCALDBLICENSETERMS=YES /qn', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    if Exec('msiexec.exe', '/i "' + PayloadPath + '" IACCEPTSQLLOCALDBLICENSETERMS=YES /qn /norestart', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     begin
-      if (ResultCode <> 0) and (ResultCode <> 3010) then
-        Log(Format('SqlLocalDB MSI installer returned code %d', [ResultCode]));
+      if ResultCode = 3010 then
+      begin
+        NeedsRestart := True;
+        Result := 'Restart Windows to finish installing SQL Server LocalDB, then run setup again.';
+        Exit;
+      end;
+      if ResultCode <> 0 then
+      begin
+        Result := Format('SQL Server LocalDB installation failed (code %d).', [ResultCode]);
+        Exit;
+      end;
     end
     else
     begin
       Result := 'Failed to execute SQL Server LocalDB installer.';
       Exit;
     end;
+    if not LocalDbInstalled() then
+    begin
+      Result := 'SQL Server LocalDB was not detected after installation.';
+      Exit;
+    end;
   end;
-
-  // 4. Configure & Start SQL Server LocalDB Instance (MSSQLLocalDB)
-  WizardForm.StatusLabel.Caption := 'Configuring SQL Server LocalDB instance...';
-  Exec('cmd.exe', '/c "sqllocaldb create MSSQLLocalDB & sqllocaldb start MSSQLLocalDB"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;

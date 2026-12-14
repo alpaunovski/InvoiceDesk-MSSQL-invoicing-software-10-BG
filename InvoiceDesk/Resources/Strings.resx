@@ -15,6 +15,12 @@
   <data name="AppTitle" xml:space="preserve">
     <value>InvoiceDesk</value>
   </data>
+  <data name="MessageInvoicePrecision" xml:space="preserve">
+    <value>Quantity and unit price must have at most 3 decimal places, and tax rate at most 4.</value>
+  </data>
+  <data name="MessageHistoricalSupplierUnavailable" xml:space="preserve">
+    <value>This historical invoice has no saved supplier details. Its PDF cannot be regenerated; use the original stored PDF.</value>
+  </data>
   <data name="CompanyLabel" xml:space="preserve">
     <value>Company</value>
   </data>
@@ -276,6 +282,14 @@
   <data name="MessageRestoreRunning" xml:space="preserve">
     <value>Restoring database...</value>
   </data>
+  <data name="RestoreBackupFilter" xml:space="preserve">
+    <value>Backup archives (*.zip)|*.zip</value>
+  </data>
+  <data name="MessageRestoreConfirm" xml:space="preserve">
+    <value>Restore from {0}?
+
+All current data will be replaced, including invoices issued after this backup. The invoice counter will return to its saved value. Use the latest backup and reconcile any invoices issued since it was created before issuing another invoice.</value>
+  </data>
   <data name="MessageRestoreSuccess" xml:space="preserve">
     <value>Database restored from {0}</value>
   </data>
@@ -335,6 +349,9 @@
   </data>
   <data name="RefInvoiceDate" xml:space="preserve">
     <value>Ref. Invoice Date</value>
+  </data>
+  <data name="NoteReason" xml:space="preserve">
+    <value>Reason for issuing the note</value>
   </data>
   <data name="SelectRefInvoice" xml:space="preserve">
     <value>Select Reference Invoice</value>

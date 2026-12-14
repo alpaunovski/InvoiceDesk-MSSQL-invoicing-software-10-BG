@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using InvoiceDesk.Helpers;
 using InvoiceDesk.Models;
@@ -7,6 +9,13 @@ namespace InvoiceDesk.ViewModels;
 
 public partial class InvoiceViewModel : ObservableObject
 {
+    private readonly HashSet<InvoiceLineViewModel> observedLines = new();
+
+    public InvoiceViewModel()
+    {
+        AttachLines(Lines);
+    }
+
     [ObservableProperty]
     private int id;
 
@@ -37,6 +46,9 @@ public partial class InvoiceViewModel : ObservableObject
 
     [ObservableProperty]
     private DateTime? refInvoiceDate;
+
+    [ObservableProperty]
+    private string? noteReason;
 
     [ObservableProperty]
     private string invoiceLanguage = "en";
@@ -75,20 +87,70 @@ public partial class InvoiceViewModel : ObservableObject
     public bool IsCreditNote => DocumentType == InvoiceDocumentType.CreditNote;
     public bool RequiresRefInvoice => DocumentType == InvoiceDocumentType.DebitNote || DocumentType == InvoiceDocumentType.CreditNote;
 
-    public void RecalculateTotals()
+    partial void OnLinesChanging(ObservableCollection<InvoiceLineViewModel> value)
+    {
+        Lines.CollectionChanged -= OnLinesCollectionChanged;
+        foreach (var line in observedLines)
+        {
+            line.PropertyChanged -= OnLinePropertyChanged;
+        }
+        observedLines.Clear();
+    }
+
+    partial void OnLinesChanged(ObservableCollection<InvoiceLineViewModel> value) => AttachLines(value);
+
+    private void AttachLines(ObservableCollection<InvoiceLineViewModel> collection)
+    {
+        collection.CollectionChanged += OnLinesCollectionChanged;
+        SyncLineSubscriptions();
+    }
+
+    private void OnLinesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        SyncLineSubscriptions();
+        RecalculateTotals();
+    }
+
+    private void SyncLineSubscriptions()
+    {
+        foreach (var line in observedLines.Except(Lines).ToList())
+        {
+            line.PropertyChanged -= OnLinePropertyChanged;
+            observedLines.Remove(line);
+        }
+        foreach (var line in Lines)
+        {
+            if (observedLines.Add(line))
+            {
+                line.PropertyChanged += OnLinePropertyChanged;
+            }
+        }
+    }
+
+    private void OnLinePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(InvoiceLineViewModel.Qty) or nameof(InvoiceLineViewModel.UnitPrice)
+            or nameof(InvoiceLineViewModel.TaxRate) or nameof(InvoiceLineViewModel.VatType))
+        {
+            RecalculateTotals();
+        }
+    }
+
+    public void RecalculateTotals(bool normalizeTaxRates = false)
     {
         decimal subtotal = 0m;
         decimal tax = 0m;
         foreach (var line in Lines)
         {
-            var normalizedRate = NormalizeTaxRate(line);
-            var baseAmount = Math.Round(line.Qty * line.UnitPrice, 2, MidpointRounding.AwayFromZero);
-            decimal vat = 0m;
-            if (line.VatType == VatType.Domestic)
+            var normalizedRate = line.TaxRate > 1m
+                ? Math.Round(line.TaxRate / 100m, 4, MidpointRounding.AwayFromZero)
+                : Math.Max(line.TaxRate, 0m);
+            if (normalizeTaxRates && line.TaxRate != normalizedRate)
             {
-                vat = Math.Round(baseAmount * normalizedRate, 2, MidpointRounding.AwayFromZero);
+                line.TaxRate = normalizedRate;
             }
 
+            var (baseAmount, vat) = InvoiceAmounts.CalculateLine(line.Qty, line.UnitPrice, normalizedRate, line.VatType);
             line.LineTotal = baseAmount + vat;
             subtotal += baseAmount;
             tax += vat;
@@ -97,23 +159,6 @@ public partial class InvoiceViewModel : ObservableObject
         SubTotal = subtotal;
         TaxTotal = tax;
         Total = subtotal + tax;
-    }
-
-    private static decimal NormalizeTaxRate(InvoiceLineViewModel line)
-    {
-        var rate = line.TaxRate;
-        if (rate > 1m)
-        {
-            rate = Math.Round(rate / 100m, 4, MidpointRounding.AwayFromZero);
-            line.TaxRate = rate;
-        }
-        else if (rate < 0m)
-        {
-            rate = 0m;
-            line.TaxRate = rate;
-        }
-
-        return rate;
     }
 
     public static InvoiceViewModel FromEntity(Invoice invoice)
@@ -129,6 +174,7 @@ public partial class InvoiceViewModel : ObservableObject
             DocumentType = invoice.DocumentType,
             RefInvoiceNumber = invoice.RefInvoiceNumber,
             RefInvoiceDate = invoice.RefInvoiceDate,
+            NoteReason = invoice.NoteReason,
             InvoiceLanguage = string.IsNullOrWhiteSpace(invoice.InvoiceLanguage) ? "en" : invoice.InvoiceLanguage,
             Currency = CurrencyHelper.NormalizeCurrencyOrDefault(invoice.Currency),
             SubTotal = invoice.SubTotal,
@@ -155,6 +201,7 @@ public partial class InvoiceViewModel : ObservableObject
             DocumentType = DocumentType,
             RefInvoiceNumber = RefInvoiceNumber,
             RefInvoiceDate = RefInvoiceDate,
+            NoteReason = NoteReason,
             InvoiceLanguage = string.IsNullOrWhiteSpace(InvoiceLanguage) ? "en" : InvoiceLanguage,
             Currency = CurrencyHelper.NormalizeCurrencyOrDefault(Currency),
             SubTotal = SubTotal,

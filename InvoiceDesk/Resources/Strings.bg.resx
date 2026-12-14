@@ -15,6 +15,12 @@
   <data name="AppTitle" xml:space="preserve">
     <value>InvoiceDesk</value>
   </data>
+  <data name="MessageInvoicePrecision" xml:space="preserve">
+    <value>Количеството и единичната цена трябва да са с до 3 знака след десетичната запетая, а данъчната ставка - с до 4.</value>
+  </data>
+  <data name="MessageHistoricalSupplierUnavailable" xml:space="preserve">
+    <value>За тази стара фактура няма запазени данни на доставчика. PDF не може да бъде създаден отново; използвайте оригиналния запазен PDF.</value>
+  </data>
   <data name="CompanyLabel" xml:space="preserve">
     <value>Фирма</value>
   </data>
@@ -276,6 +282,14 @@
   <data name="MessageRestoreRunning" xml:space="preserve">
     <value>Възстановяване на базата данни...</value>
   </data>
+  <data name="RestoreBackupFilter" xml:space="preserve">
+    <value>Архиви (*.zip)|*.zip</value>
+  </data>
+  <data name="MessageRestoreConfirm" xml:space="preserve">
+    <value>Да се възстанови ли архивът от {0}?
+
+Всички текущи данни ще бъдат заменени, включително фактурите, издадени след архива. Броячът на фактурите ще се върне към запазената стойност. Използвайте най-новия архив и съгласувайте издадените след него фактури, преди да издадете следваща.</value>
+  </data>
   <data name="MessageRestoreSuccess" xml:space="preserve">
     <value>Базата е възстановена от {0}</value>
   </data>
@@ -335,6 +349,9 @@
   </data>
   <data name="RefInvoiceDate" xml:space="preserve">
     <value>Дата на фактурата</value>
+  </data>
+  <data name="NoteReason" xml:space="preserve">
+    <value>Основание за издаване на известието</value>
   </data>
   <data name="SelectRefInvoice" xml:space="preserve">
     <value>Изберете референтна фактура</value>
